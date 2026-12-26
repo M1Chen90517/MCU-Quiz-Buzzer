@@ -1,0 +1,29 @@
+<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>抢答台</title>
+<style>body{background:#101729;color:#f4f4ff;font:18px system-ui;max-width:750px;margin:6vh auto;padding:16px;text-align:center}button,select{border:0;border-radius:12px;padding:14px;margin:6px;font:inherit;background:#334569;color:white}button{cursor:pointer}button:hover{background:#506fa5}#keys{display:grid;grid-template-columns:repeat(4,1fr)}#keys button{font:bold 36px monospace;padding:22px 0}output{display:block;color:#66efd3;font:bold 130px monospace}#keys .hit,#reset{background:#66efd3;color:#102034}small{color:#a6badc}</style>
+<small>8051　/　QUIZ BUZZER</small><h1>谁先按下？</h1>
+<select id="lanes" aria-label="路数"><option>8</option><option>6</option><option>4</option></select> 路
+<output></output><p id="status"></p><div id="keys"></div>
+<button id="reset">重新开局</button><button id="tie">模拟 1、2 同时按下</button><button id="release">全部松开</button>
+<p><small>数字键抢答 · 空格重新开局 · 同拍冲突后请全部松开</small></p>
+<script>
+let state=0,winner=0;
+function sample(keys,start){
+ if(start){winner=0;state=0;return}
+ if(state===3)return;
+ if(!keys){state=1;return}
+ if(state!==1)return;
+ if(keys&(keys-1)){state=2;return}
+ winner=1+Math.log2(keys);state=3;
+}
+const $=s=>document.querySelector(s);
+function render(){
+ $('output').textContent=winner;
+ $('#status').textContent=['待释放','等待抢答','多人同拍，请全部松开','已锁定 '+winner+' 号'][state];
+ $('#keys').innerHTML=Array.from({length:+$('#lanes').value},(_,i)=>'<button class="'+(i+1===winner?'hit':'')+'" onclick="press('+(1<<i)+')">'+(i+1)+'</button>').join('');
+}
+function press(mask){sample(mask,0);render()}
+function reset(){sample(0,1);press(0)}
+$('#lanes').onchange=$('#reset').onclick=reset;
+$('#tie').onclick=()=>press(3);$('#release').onclick=()=>press(0);
+document.onkeydown=e=>{if(e.repeat)return;if(e.key===' '){e.preventDefault();reset()}else if(/^[1-8]$/.test(e.key)&&+e.key<=+$('#lanes').value)press(1<<(e.key-1))};reset();
+</script></html>
