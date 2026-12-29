@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>抢答器 · 按键时序回放</title><style>
+*{box-sizing:border-box}body{background:#0a1827;color:#edf6ff;font:16px/1.65 system-ui;max-width:1060px;margin:28px auto;padding:0 4%}
+header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}
+a,small{color:#70e1c9}h1{font-size:25px;margin:0}nav{margin:14px 0}select,button,textarea{background:#182e46;border:1px solid #44607a;color:inherit;font:inherit;border-radius:7px;padding:8px 12px;cursor:pointer}
+button:hover,#play{background:#7ce3c8;color:#102535}article,aside{background:#11253a;border-radius:14px;padding:18px;min-width:0}section{display:grid;grid-template-columns:1fr 270px;gap:15px}
+svg,input,textarea{width:100%}textarea{font:16px/1.55 monospace;cursor:text}input{accent-color:#ffbf76}output{color:#ffd293;font-weight:bold}p{color:#c1d4e3;font-size:14px}
+#events{max-height:150px;overflow:auto}#events button{display:block;width:100%;text-align:left;margin:4px 0;font-size:14px}#error{color:#ff9878}
+@media(max-width:720px){section{grid-template-columns:1fr}article,aside{padding:12px}button{padding:7px}svg text{font-size:20px}}
+</style>
+<header><h1>抢答器 · 按键时序回放</h1><a href="index.html">返回抢答台 ↗</a></header>
+<nav><select id="lanes" aria-label="路数"><option>8 路</option><option>6 路</option><option>4 路</option></select><button id="conflict">同拍冲突</button><button id="early">抢先一轮</button><button id="host">主持人重开</button><button id="bounce">按键抖动</button></nav>
+<section><article><div id="error" role="alert"></div><div id="panel"><output id="status"></output>
+<svg id="plot" viewBox="0 0 700 335" aria-label="逐轮按键时序"></svg>
+<small>绿色条表示按下，H 为主持人。橙线为当前轮，浅色虚线标记状态改变。</small>
+<input id="cursor" type="range" min="1" aria-label="轮次">
+<nav><button id="play">播放</button><button id="prev">上一轮</button><button id="next">下一轮</button><button id="reset">回到开头</button></nav>
+<div id="detail"></div><p>点击记录定位到状态变化</p><div id="events"></div></div></article>
+<aside>编辑采样序列<p>每行写持续轮数和按下的键。用 + 组合，- 代表全部松开。总计最多 10000 轮。</p>
+<textarea id="seq" aria-label="采样序列" rows="9" spellcheck="false"></textarea>
+<p>对比前两个示例。1 号先按住 101 轮后，2 号加入会让计数重新开始。多保持一轮，1 号就能提前锁定。</p><small>一轮代表一次轮询，播放速度与硬件时间无关。</small></aside></section>
+<script src="replay.js"></script><script>
+const $=id=>document.getElementById(id),names=['等待全松','开放','冲突','锁定'];
+let rows=[],timer;
+function stop(){clearInterval(timer);timer=null;$('play').textContent='播放'}
+function show(round){
+ if(!rows.length)return;
+ const r=rows[Math.min(rows.length,Math.max(1,round))-1];
+ $('cursor').value=r.round;
+ $('mark').setAttribute('x1',65+615*(r.round-.5)/rows.length);
+ $('mark').setAttribute('x2',65+615*(r.round-.5)/rows.length);
+ $('status').textContent='第 '+r.round+' / '+rows.length+' 轮　'+names[r.state]+(r.winner?' · '+r.winner+' 号胜出':'');
+ $('detail').textContent='计数 '+r.count+' / 100　'+(r.sampled?'已采纳输入':r.count===100?'下一轮不变才采纳':'等待稳定');
+ if(r.round===rows.length)stop();
+}
+function build(){
+ stop();rows=[];$('error').textContent='';
+ const lanes=parseInt($('lanes').value,10);
+ try{rows=replay($('seq').value,lanes)}catch(e){$('panel').hidden=true;$('error').textContent=e.message;return}
+ $('panel').hidden=false;$('cursor').max=rows.length;
+ let svg='',events='';
+ const x=i=>65+615*i/rows.length;
+ for(let k of [...Array(lanes).keys(),8]){
+  const y=16+34*k;
+  svg+='<text fill="#dfeefa" x="10" y="'+(y+17)+'">'+(k===8?'H':k+1)+'</text><rect fill="#223d57" x="65" y="'+y+'" width="615" height="22"/>';
+  let start=-1;
+  for(let i=0;i<=rows.length;i++){
+   if(i<rows.length&&(rows[i].mask&(1<<k))){if(start<0)start=i}
+   else if(start>=0){svg+='<rect fill="#70e1c9" x="'+x(start)+'" y="'+y+'" width="'+(x(i)-x(start))+'" height="22"/>';start=-1}
+  }
+ }
+ rows.forEach((r,i)=>{
+  if(i&&r.state!==rows[i-1].state){
+   svg+='<path stroke="#e6eaff" stroke-dasharray="3 6" d="M'+x(i)+' 5V318"/>';
+   events+='<button data-round="'+r.round+'">第 '+r.round+' 轮 · '+names[r.state]+(r.winner?' '+r.winner+' 号':'')+'</button>';
+  }
+ });
+ $('plot').innerHTML=svg+'<line id="mark" y1="4" y2="321" stroke="#ffb465" stroke-width="3"/>';
+ $('events').innerHTML=events||'此序列没有状态改变';show(1);
+}
+const scenarios={conflict:'101 -|101 1|102 1+2|102 2|102 -|102 2',early:'101 -|102 1|102 1+2|102 2|102 -|102 2',host:'101 -|102 3|102 H+3|102 3|102 -|102 4',bounce:'101 -|60 1|22 -|83 1|15 -|102 2'};
+for(const key of Object.keys(scenarios))$(key).onclick=()=>{$('seq').value=scenarios[key].split('|').join('\n');build()};
+$('seq').oninput=$('lanes').onchange=build;
+$('play').onclick=()=>{if(timer)return stop();if(+$('cursor').value===rows.length)show(1);$('play').textContent='暂停';timer=setInterval(()=>show(+$('cursor').value+1),25)};
+function jump(n){stop();show(n)}
+$('cursor').oninput=e=>jump(+e.target.value);
+$('prev').onclick=()=>jump(+$('cursor').value-1);
+$('next').onclick=()=>jump(+$('cursor').value+1);
+$('reset').onclick=()=>jump(1);
+$('events').onclick=e=>{if(e.target.dataset.round)jump(+e.target.dataset.round)};
+$('conflict').onclick();
+</script></html>
